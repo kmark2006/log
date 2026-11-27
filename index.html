@@ -3421,7 +3421,10 @@ function wireActivity(){
 const WK={W1:{c:"#c9973f"},W2:{c:"#6f96b8"},W3:{c:"#63a882"},W:{c:"#8d7fa8"}};
 /* WK_ORDER is the TAP cycle. Plain W is deliberately absent: it is a historical
    artifact off the paper sheets, not something to plan or log going forward. */
-const WK_ORDER=["W1","W2","W3"];
+const WK_ORDER=["W1","W2","W3","W1+W3","W1+W2","W2+W3"];
+/* kmlog-v17-31: the tap cycle continues through the two-session days (stored as
+   "W1+W3" in the same trainCal slot — no new field). Legend lists the singles only. */
+const WK_SINGLE=["W1","W2","W3"];
 let trainM=null;
 
 /* ---------- SHEET HISTORY (seed) ----------
@@ -3451,7 +3454,7 @@ function trainedOn(d){
    otherwise silent, so nothing transcribed can overwrite something real. */
 function trainMark(d){
   const man=(DB.trainCal||{})[d];
-  if(man) return {days:[man], manual:true, sheet:false};
+  if(man) return {days:String(man).split("+").filter(x=>WK[x]), manual:true, sheet:false};
   const t=trainedOn(d);
   if(t.length) return {days:t, manual:false, sheet:false};
   if(DB.hideSheet) return null;
@@ -3470,7 +3473,7 @@ function cycleTrain(d){
   save(); render();
 }
 function lastTrained(k){
-  const real=new Set(Object.keys(DB.trainCal||{}).filter(d=>DB.trainCal[d]===k));
+  const real=new Set(Object.keys(DB.trainCal||{}).filter(d=>String(DB.trainCal[d]).split("+").indexOf(k)>=0));
   (DB.sessions||[]).forEach(s=>{ const d=String(s.date).slice(0,10);
     if(!(DB.trainCal||{})[d] && s.day===k) real.add(d); });
   const days=new Set(real);
@@ -3513,7 +3516,7 @@ function trainCalHTML(){
       ${d}${tag?`<span class="ttag">${tag}</span>`:""}${mk&&!mk.manual&&!mk.sheet?`<i class="tau"></i>`:""}</button>`;
   }
   const label=new Date(y,m,1).toLocaleDateString(undefined,{month:"long",year:"numeric"});
-  const legend=WK_ORDER.map(k=>`<span class="lg"><i style="background:${WK[k].c}"></i>${k}</span>`).join("")
+  const legend=WK_SINGLE.map(k=>`<span class="lg"><i style="background:${WK[k].c}"></i>${k}</span>`).join("")
     +`<span class="lg"><i style="background:linear-gradient(135deg,${WK.W1.c} 0 50%,${WK.W3.c} 50% 100%)"></i>two sessions</span>`
     +(DB.hideSheet?"":`<span class="lg"><i class="lgsh"></i>from the sheets</span>`
       +`<span class="lg"><i style="background:${WK.W.c}"></i>plain W · sub-failure, home gym</span>`)
@@ -3523,7 +3526,7 @@ function trainCalHTML(){
     <div class="calh"><button class="cnav" id="tprev">‹</button><b>${label}</b><button class="cnav" id="tnext">›</button></div>
     <div class="cdow">${["S","M","T","W","T","F","S"].map(x=>`<span>${x}</span>`).join("")}</div>
     <div class="cgrid tgrid">${cells}</div>
-    <div class="calf">${legend}<span class="lg" style="opacity:.8">blank = rest · dot = from a saved session · dashed = paper, ±1 day</span></div>
+    <div class="calf">${legend}<span class="lg" style="opacity:.8">tap a day: W1 → W2 → W3 → W1·3 → W1·2 → W2·3 → blank · dot = from a saved session · dashed = paper, ±1 day</span></div>
     <div class="calsince">${l3?`Last W3 <b>${l3.ago===0?"today":l3.ago===1?"yesterday":l3.ago+" days ago"}</b> · ${nice(l3.date)}${l3.sheet?" <u>from the sheets</u>":""}`:"No W3 logged yet"}
       &nbsp;·&nbsp; ${count} logged this month${sheetCount?` · ${sheetCount} from the sheets`:""}</div>
   </div>`;}
