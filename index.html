@@ -2988,7 +2988,8 @@ const MEDS = {
          cnote:"effective concentration is half the enanthate's 200 mg/ml, so 0.50 ml delivers the same 50 mg"},
   hcg:  {n:"HCG",         c:"#6f96b8", u:"ml",  conc:null, cnote:"IU per ml not recorded"},
   anas: {n:"Anastrozole", c:"#63a882", u:"tab", conc:null, cnote:"tablet strength not recorded — if 1 mg, 0.25 tab is 0.25 mg"},
-  serm: {n:"Sermorelin",  c:"#9b87dc", u:"ml",  conc:null, cnote:"mg per ml not recorded"}
+  serm: {n:"Sermorelin",  c:"#9b87dc", u:"ml",  conc:null,
+         cnote:"dose is 300 mcg throughout; the volume follows the vial — 1 mg/ml vials to Nov 2026 (0.30 ml), 10 mg in 3 ml BAC from 30 Nov 2026 (0.09 ml)"}
 };
 const MED_ORDER = ["enan","cyp","hcg","anas","serm"];   /* display order; rows shown only where scheduled */
 const DOWS = ["S","M","T","W","T","F","S"];
@@ -3026,8 +3027,10 @@ const DEFAULT_PLAN = [
 
   {m:"serm", qty:0.15, days:[0,2,3,5,6], from:"2025-12-09", to:"2025-12-29",
    note:"Start of Sermorelin, handwritten on sheet 5. The record gave 22 Dec at 0.3 ml — wrong on both counts."},
-  {m:"serm", qty:0.30, days:[0,2,3,5,6], from:"2025-12-30", to:null,
-   note:"Off Mon and Thu, so the two rest days never fall together."}
+  {m:"serm", qty:0.30, days:[0,2,3,5,6], from:"2025-12-30", to:"2026-11-29",
+   note:"Off Mon and Thu, so the two rest days never fall together. A lyophilised 10 mg vial mixed in 2 ml (0.06 ml = 300 mcg) ran from ~Sep 2026 to 29 Nov; its start date is not in the record, so the row is left at 0.30 until Ken dates it."},
+  {m:"serm", qty:0.09, days:[0,2,3,5,6], from:"2026-11-30", to:null,
+   note:"Same 300 mcg. 10 mg vial reconstituted with 3 ml BAC water on 30 Nov 2026 = 3.33 mg/ml, so 0.09 ml (9 units) per dose. Confirmed with Ken 30 Nov."}
 ];
 
 let medM = null;                       /* first of the two months on screen */
