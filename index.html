@@ -2245,9 +2245,9 @@ function restoreSnapshot(i){
 }
 function tomb(id){ if(!id) return; DB._del=DB._del||[]; if(!DB._del.includes(id)) DB._del.push(id);
   if(DB._del.length>800) DB._del=DB._del.slice(-800); }
-function mergeStored(mine){
-  let theirs=null;
-  try{const r=localStorage.getItem(K); if(r) theirs=JSON.parse(r);}catch(e){}
+function mergeStored(mine,theirs){
+  if(theirs===undefined){ theirs=null;
+    try{const r=localStorage.getItem(K); if(r) theirs=JSON.parse(r);}catch(e){} }
   if(!theirs||typeof theirs!=="object") return mine;
   const out=JSON.parse(JSON.stringify(mine));
   out._del=Array.from(new Set((out._del||[]).concat(theirs._del||[])));
@@ -2292,13 +2292,13 @@ function save(){
   DB=mergeStored(DB);
   let payload;
   try{ payload=JSON.stringify(DB); }
-  catch(e){ alert("Could not prepare your data to save. Export a CSV before closing the app."); return false; }
+  catch(e){ alert("Could not prepare your data to save. Export all (Progress) before closing the app."); return false; }
   try{
     localStorage.setItem(K,payload);
     if(localStorage.getItem(K)!==payload) throw new Error("verify failed");
     return true;
   }catch(e){
-    alert("SAVE FAILED — device storage is full or blocked.\n\nThis entry was NOT saved. Free up space, or open Progress and Export CSV to rescue what is already stored.");
+    alert("SAVE FAILED — device storage is full or blocked.\n\nThis entry was NOT saved. Free up space, or open Progress and Export all to rescue what is already stored.");
     return false;
   }
 }
@@ -2377,8 +2377,8 @@ function render(){nav();
         if(confirm("Delete this session? This cannot be undone.")){
           const s=DB.sessions[+el.dataset.sess]; if(s) tomb(s._id);
           DB.sessions.splice(+el.dataset.sess,1);save();render();toast("Session deleted");}});},0);
-    bar.innerHTML=`<button class="btn gh2" id="x">Export CSV</button><button class="btn" id="bk">Back</button>`;
-    document.getElementById("x").onclick=csv;document.getElementById("bk").onclick=()=>{tab="home";render();};wireImp("strength");return;}
+    bar.innerHTML=`<button class="btn gh2" id="x">Export all</button><button class="btn" id="bk">Back</button>`;
+    document.getElementById("x").onclick=exportAll;document.getElementById("bk").onclick=()=>{tab="home";render();};wireImp("strength");return;}
   v.innerHTML=`<div class="wrap">
     <div class="say">
       <textarea id="tsay" placeholder="Say or type the whole session — &quot;bench press 165 x 8, 165 x 7, 165 x 6; squats 140 x 10&quot;"></textarea>
@@ -3904,15 +3904,15 @@ function impPanel(kind){
     <div class="ib">
       <textarea id="impt" placeholder="Paste a CSV, or paste text copied from a screenshot"></textarea>
       <div class="btns">
-        <button class="fbtn" id="impcsv">Choose CSV file</button>
+        <button class="fbtn" id="impcsv">Choose CSV or backup file</button>
         <button class="fbtn" id="impimg">Choose screenshot</button>
       </div>
       <input type="file" id="impf" style="display:none">
       <input type="file" id="impi" accept="image/*" style="display:none">
       <button class="run" id="imprun">Read and preview</button>
       <div class="stat" id="impstat"></div>
-      <div class="fmt">CSV columns: <code>${F}</code> — a header row is optional. The app's own
-      export re-imports cleanly. <b>On iPhone:</b> from Mail, tap the attachment, then the share icon, then <b>Copy</b> — or save it to Files first. Copy-and-paste is the more reliable route.<br><br><b>Screenshots:</b> your phone can already copy text out of an image
+      <div class="fmt">CSV columns: <code>${F}</code> — a header row is optional. <b>A KM Log backup file
+      (Progress → Export all) restores here</b> — choose it or paste it, then Read and preview. <b>On iPhone:</b> from Mail, tap the attachment, then the share icon, then <b>Copy</b> — or save it to Files first. Copy-and-paste is the more reliable route.<br><br><b>Screenshots:</b> your phone can already copy text out of an image
       (long-press the image → Google Lens → Select all → Copy), which is far more accurate than
       in-app OCR. Paste it above.</div>
     </div></div>`;}
@@ -3951,6 +3951,13 @@ function splitRows(txt){
 }
 function runImport(kind,txt,stat,F){
   if(!txt||!txt.trim()){stat.style.color="var(--hot)";stat.textContent="Nothing to read.";return;}
+  if(/^\s*\{/.test(txt)){
+    let pack=null; try{ pack=JSON.parse(txt); }catch(e){}
+    if(pack&&pack.app==="kmlog"){
+      if(confirm("Restore from the KM Log backup of "+String(pack.exported||"").slice(0,10)+"?\n\nRecords already on this phone are kept; only missing ones are added.")) restoreBackup(pack,stat);
+      else {stat.style.color="var(--dim)";stat.textContent="Restore cancelled.";}
+      return;}
+    stat.style.color="var(--hot)";stat.textContent="That looks like a JSON file but not a KM Log backup.";return;}
   txt=String(txt).replace(/^\uFEFF/,"")
      .replace(/\u00a0/g," ")
      .replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"')
@@ -4312,15 +4319,51 @@ function progV(){if(!DB.sessions.length)return `<div class="wrap">${impPanel("st
        <div style="font-size:12px;color:var(--dim);margin-top:6px;line-height:1.7">${Object.entries(by).map(([k,v])=>esc(k)+" "+v.join(", ")).join("<br>")}</div></div>`;}).join("")+
    `<div style="padding:20px 4px"><button class="del" id="wipe">Erase all data</button></div></div>`;}
 
-function csv(){const rows=[["date","day","exercise","set","weight","reps","rir","est1rm"]];
+/* ---------- EXPORT ALL / RESTORE (kmlog-v17-32) ----------
+   One file, everything: the whole store (sessions, sleep, food, weight, BP, runs,
+   activity, sauna, boulder, medication plan and log, calendar marks, plan edits,
+   settings) as JSON, plus the old CSV sections inside it under "csv" so the file
+   still reads as a spreadsheet. Drop the file into Import past data to restore —
+   it merges by record id, so restoring onto a phone that already has data adds
+   only what is missing and never duplicates. */
+function exportAll(){
+  stampAll();
+  const pack={app:"kmlog",ver:"kmlog-v17-32",exported:new Date().toISOString(),
+    csv:csvText(),db:DB};
+  let out; try{ out=JSON.stringify(pack); }catch(e){ alert("Could not prepare the backup."); return; }
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out],{type:"application/json"}));
+  a.download="kmlog_backup_"+dkey()+".json";a.click();
+  toast("Backup exported — "+Math.round(out.length/1024)+" KB");}
+function restoreBackup(pack,stat){
+  const db=pack&&pack.db; if(!db||typeof db!=="object"){stat.style.color="var(--hot)";stat.textContent="Not a KM Log backup file.";return;}
+  const before=["sessions","sleep","food","weight","bp","runs","boulder","sauna","activity"].map(k=>(DB[k]||[]).length);
+  snapshot("before restore from backup file");
+  DB=mergeStored(DB,db);
+  ["trainCal","runCal","medLog","medExtra"].forEach(k=>{ DB[k]=Object.assign({},db[k]||{},DB[k]||{}); });
+  if(!(DB.medPlan||[]).length&&Array.isArray(db.medPlan)) DB.medPlan=db.medPlan;
+  const after=["sessions","sleep","food","weight","bp","runs","boulder","sauna","activity"].map(k=>(DB[k]||[]).length);
+  const added=after.reduce((a,b,i)=>a+(b-before[i]),0);
+  save(); DB=load(); render();
+  const st=document.getElementById("impstat"); if(st){st.style.color="var(--go)";
+    st.innerHTML="<b>Restored</b> from backup of "+esc(String(pack.exported||"").slice(0,10))+" — "+added+" record"+(added===1?"":"s")+" added, nothing duplicated.";}
+  toast("Restored — "+added+" added");}
+function csv(){
+  const out=csvText();
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out],{type:"text/csv"}));
+  a.download="physique_log_"+dkey()+".csv";a.click();toast("Exported");}
+function csvText(){const rows=[["date","day","exercise","set","weight","reps","rir","est1rm"]];
   DB.sessions.forEach(s=>s.sets.forEach(x=>rows.push([dkey(new Date(s.date)),s.day,x.n,x.set,x.w,x.r,x.rir??"",e1rm(x.w,x.r).toFixed(1)])));
   let out=rows.map(r=>r.join(",")).join("\n");
   if(DB.sleep.length)out+="\n\ndate,bedtime,wake,hours,quality\n"+DB.sleep.map(s=>[s.date,s.bed??"",s.wake??"",s.hrs.toFixed(2),s.q??""].join(",")).join("\n");
   if((DB.food||[]).length)out+="\n\ndate,food,qty,unit,kcal,protein,carbs,fat,sugar\n"+DB.food.map(f=>[f.date,'"'+f.n+'"',f.q,f.unit,f.kcal.toFixed(0),f.p.toFixed(1),f.c.toFixed(1),f.f.toFixed(1),f.s.toFixed(1)].join(",")).join("\n");
   if((DB.bp||[]).length)out+="\n\ndate,slot,systolic,diastolic,pulse\n"+DB.bp.map(b=>[b.date,b.slot,b.sys,b.dia,b.pulse??""].join(",")).join("\n");
   if((DB.weight||[]).length)out+="\n\ndate,weight_lb,bodyfat_pct\n"+DB.weight.map(w=>[w.date,w.lb,w.bf??""].join(",")).join("\n");
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out],{type:"text/csv"}));
-  a.download="physique_log_"+dkey()+".csv";a.click();toast("Exported");}
+  if((DB.runs||[]).length)out+="\n\ndate,run_km,run_secs,warmup_min,note\n"+DB.runs.map(r=>[r.date,r.km??"",r.secs??"",r.warmup??"",'"'+String(r.note||r.n||"").replace(/"/g,"'")+'"'].join(",")).join("\n");
+  if((DB.activity||[]).length)out+="\n\ndate,kind,mins,intensity,note\n"+DB.activity.map(x=>[x.date,x.kind||"",x.mins,x.int??x.intensity??"",'"'+String(x.note||"").replace(/"/g,"'")+'"'].join(",")).join("\n");
+  if((DB.sauna||[]).length)out+="\n\ndate,sauna_mins,temp_c\n"+DB.sauna.map(x=>[x.date,x.mins,x.temp??""].join(",")).join("\n");
+  if((DB.boulder||[]).length)out+="\n\ndate,boulder_mins\n"+DB.boulder.map(x=>[x.date,x.mins].join(",")).join("\n");
+  const tc=Object.keys(DB.trainCal||{}).sort(); if(tc.length)out+="\n\ndate,calendar_mark\n"+tc.map(d=>[d,DB.trainCal[d]].join(",")).join("\n");
+  return out;}
 document.addEventListener("click",e=>{if(e.target.id==="wipe"&&confirm("Erase every logged session and night?")){
   DB={plan:JSON.parse(JSON.stringify(SEED)),sessions:[],sleep:[],food:[],customFoods:[],weight:[],
       _del:[],_wipe:Date.now()+1};save();tab=day;render();toast("Erased");}});
